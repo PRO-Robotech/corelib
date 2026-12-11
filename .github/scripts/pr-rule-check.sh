@@ -19,7 +19,8 @@
 #
 # Судится:
 #   · заголовок — `#<N> `, у головы с номером N = номер головы (заголовок — акт
-#     ветки); атрибуции нет;
+#     ветки); атрибуции нет. Заголовок с суффиксом ` (#<PR>)` проверяется как
+#     сообщение squash-коммита. Настройки площадки: заголовок PR и пустое тело;
 #   · тело — без атрибуции;
 #   · голова — `<N>-<суть>` (git_rule_branch_why); исключения — `main`, голый
 #     номер из переходного перечня scripts/hooks/git-rule-bare-branches.txt и
@@ -50,10 +51,10 @@
 #     в шапке пробы scripts/hooks/git-rule-inject.sh.
 # Подпись здесь НЕ судится: корневой учётной записи в конвейере нет, её держат
 # хуки. Сообщение серверного слияния СВОЕГО запроса задаётся после этой
-# проверки и ею не судится — его судит проверка следующего запроса, где оно
-# уже в диапазоне.
+# проверки. Здесь проверяется сообщение сквоша по умолчанию, ручную правку
+# сообщения видит проверка следующего запроса, где оно уже в диапазоне.
 #
-# Вход — окружение: GITHUB_EVENT_NAME; у запроса ещё PR_TITLE, PR_BODY,
+# Вход — окружение: GITHUB_EVENT_NAME; у запроса ещё PR_TITLE, PR_NUMBER, PR_BODY,
 # HEAD_REF, BASE_SHA, HEAD_SHA (переменными, а не подстановкой в текст шага:
 # это ввод автора запроса), GITHUB_REPOSITORY, GITHUB_API_URL (по умолчанию
 # https://api.github.com), GH_TOKEN (необязателен).
@@ -77,9 +78,10 @@ case "$event" in
         exit 0
         ;;
 esac
-for v in PR_TITLE PR_BODY HEAD_REF BASE_SHA HEAD_SHA GITHUB_REPOSITORY; do
+for v in PR_TITLE PR_NUMBER PR_BODY HEAD_REF BASE_SHA HEAD_SHA GITHUB_REPOSITORY; do
     [ -n "${!v+x}" ] || cant "не задан $v — судить нечего"
 done
+[[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || cant "PR_NUMBER — нужен числовой номер запроса для заголовка сквоша"
 for t in git curl python3; do
     command -v "$t" >/dev/null 2>&1 || cant "нет $t в PATH — это инструмент самой проверки"
 done
@@ -112,6 +114,18 @@ else
     if hn="$(git_rule_branch_number "$head")" && [ "$n" != "$hn" ]; then
         GIT_RULE_FINDINGS+=("заголовок «#$n» у головы «$head»: заголовок — акт ветки, и номер у него её (#$hn)")
     fi
+    case "$PR_TITLE" in
+        *$'\r'* | *$'\n'*) GIT_RULE_FINDINGS+=("заголовок сквоша: заголовок PR должен занимать одну строку") ;;
+        *)
+            # Суффикс скрывает конечную точку от проверки первой строки.
+            if [[ "$PR_TITLE" == *. ]]; then
+                GIT_RULE_FINDINGS+=("заголовок сквоша: точка в конце заголовка PR")
+            fi
+            while IFS= read -r finding; do
+                GIT_RULE_FINDINGS+=("заголовок сквоша с суффиксом (#$PR_NUMBER): $finding")
+            done < <(git_rule_form "$PR_TITLE (#$PR_NUMBER)" 0 "$head")
+            ;;
+    esac
 fi
 ! hn="$(git_rule_branch_number "$head")" || GIT_RULE_NUMBERS+=("$hn")
 if attr="$(git_rule_attribution "$PR_BODY")"; then

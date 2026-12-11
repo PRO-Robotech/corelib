@@ -95,7 +95,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_COMMON_DIR \
       GIT_AUTHOR_DATE GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE \
       GIT_EDITOR GIT_SEQUENCE_EDITOR EDITOR VISUAL MAKEFLAGS MAKELEVEL MFLAGS \
       CORELIB_SKIP_PREPUSH GITHUB_EVENT_NAME GITHUB_REPOSITORY GITHUB_API_URL GH_TOKEN \
-      PR_TITLE PR_BODY HEAD_REF BASE_SHA HEAD_SHA
+      PR_TITLE PR_NUMBER PR_BODY HEAD_REF BASE_SHA HEAD_SHA
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" GIT_CONFIG_NOSYSTEM=1 \
        GIT_MERGE_AUTOEDIT=no GIT_TERMINAL_PROMPT=0
 mkdir -p "$HOME" "$XDG_CONFIG_HOME"
@@ -945,11 +945,11 @@ for _ in $(seq 100); do [ -s "$work/api.port" ] && break; sleep 0.05; done
 [ -s "$work/api.port" ] || void "подставной API не встал"
 api_port="$(cat "$work/api.port")"
 : > "$work/api.log"
-# pr <событие> <заголовок> <тело> <голова> <база> <вершина> [<клон>] — проверка запроса.
+# pr <событие> <заголовок> <тело> <голова> <база> <вершина> [<клон>] [<номер PR>] — проверка запроса.
 pr() {
-    out="$(cd "${7:-$F}" && env -i PATH="$PATH" HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" \
+    out="$(cd "${7:-$F}" && env -i PATH="$PATH" HOME="$HOME" XDG_CONFIG_HOME="$XDG_CONFIG_HOME" LC_ALL="${LC_ALL:-C}" \
         GIT_CONFIG_NOSYSTEM=1 GITHUB_EVENT_NAME="$1" PR_TITLE="$2" PR_BODY="$3" HEAD_REF="$4" \
-        BASE_SHA="$5" HEAD_SHA="$6" GITHUB_REPOSITORY=probe/corelib \
+        BASE_SHA="$5" HEAD_SHA="$6" PR_NUMBER="${8-131}" GITHUB_REPOSITORY=probe/corelib \
         GITHUB_API_URL="http://127.0.0.1:$api_port" GH_TOKEN=probe-token bash "$PRCHECK" 2>&1)"
     rc=$?
 }
@@ -977,6 +977,24 @@ pr pull_request "#26 хуки и гейты" "" 25-batch "$h1" "$pr25"
 verdict "заголовок «#26» у головы 25 — отказ: заголовок — акт ветки" 1 "заголовок «#26» у головы «25-batch»"
 pr pull_request "#25 хуки и гейты, Generated with Claude Code" "" 25-batch "$h1" "$pr25"
 verdict "заголовок с атрибуцией — отказ" 1 "заголовок: атрибуция"
+squash_title="#25 $(printf 'я%.0s' {1..61})"
+LC_ALL=C pr pull_request "$squash_title" "$(printf 'строка %s\n' {1..13})" 25-batch "$h1" "$pr25"
+verdict "72 символа с суффиксом (#131) — допуск, тело PR в сквош не входит" 0 "нарушений нет"
+LC_ALL=C pr pull_request "$squash_title" "" 25-batch "$h1" "$pr25" "$F" 1234
+verdict "тот же заголовок и номер PR из четырёх цифр — 73 символа, отказ" 1 \
+    "заголовок сквоша с суффиксом (#1234): первая строка — 73 символов, предел 72"
+pr pull_request '#25 Первое. Второе' "" 25-batch "$h1" "$pr25"
+verdict "заголовок сквоша с двумя предложениями — отказ" 1 "заголовок сквоша" "второе предложение"
+pr pull_request '#25 первое; второе' "" 25-batch "$h1" "$pr25"
+verdict "заголовок сквоша с точкой с запятой — отказ" 1 "заголовок сквоша" "точка с запятой"
+pr pull_request '#25 первое.' "" 25-batch "$h1" "$pr25"
+verdict "суффикс сквоша не скрывает конечную точку заголовка" 1 "заголовок сквоша: точка в конце"
+pr pull_request '#25 Обновить версию 1.2 в go.mod' "" 25-batch "$h1" "$pr25"
+verdict "точки в версии и имени файла внутри заголовка сквоша — допуск" 0 "нарушений нет"
+pr pull_request $'#25 первая строка\nвторая строка' "" 25-batch "$h1" "$pr25"
+verdict "перевод строки в заголовке сквоша — отказ" 1 "заголовок PR должен занимать одну строку"
+pr pull_request '#25 хуки и гейты' "" 25-batch "$h1" "$pr25" "$F" bad
+verdict "без достоверного номера PR заголовок сквоша не проверен" 2 "PR_NUMBER"
 pr pull_request "#25 хуки и гейты" "Тело."$'\n\n'"Co-Authored-By: Claude <noreply@example.invalid>" 25-batch "$h1" "$pr25"
 verdict "тело с трейлером атрибуции — отказ" 1 "тело: атрибуция"
 pr pull_request "#25 хуки и гейты" "Тело."$'\n\n'"Co-authored-by: Иван Петров <ivan@example.org>" 25-batch "$h1" "$pr25"
