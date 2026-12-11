@@ -6,6 +6,7 @@ package rfc7523
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"errors"
@@ -19,8 +20,8 @@ import (
 
 	"github.com/PRO-Robotech/corelib/internal/oauth2/handler/oauth2"
 
-	"github.com/go-jose/go-jose/v3"
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/golang/mock/gomock"
 	"github.com/stretchr/testify/suite"
 
@@ -694,6 +695,30 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionIsValidWhenNoSco
 	s.NoError(err, "no error expected, because assertion must be valid")
 }
 
+func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionWithRegisteredEdDSAKey() {
+	ctx := context.Background()
+	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	s.Require().NoError(err)
+	const keyID = "ed25519"
+	jwk := jose.JSONWebKey{Key: publicKey, KeyID: keyID, Algorithm: string(jose.EdDSA), Use: "sig"}
+	signer, err := jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.EdDSA, Key: privateKey},
+		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", keyID),
+	)
+	s.Require().NoError(err)
+	claims := s.createStandardClaim()
+	assertion, err := jwt.Signed(signer).Claims(claims).Serialize()
+	s.Require().NoError(err)
+	s.accessRequest.Form.Set("assertion", assertion)
+	s.mockStore.EXPECT().GetPublicKey(ctx, claims.Issuer, claims.Subject, keyID).Return(&jwk, nil)
+	s.mockStore.EXPECT().GetPublicKeyScopes(ctx, claims.Issuer, claims.Subject, keyID).Return([]string{"valid_scope"}, nil)
+	s.mockStore.EXPECT().IsJWTUsed(ctx, claims.ID).Return(false, nil)
+	s.mockStore.EXPECT().MarkJWTUsedForTime(ctx, claims.ID, claims.Expiry.Time()).Return(nil)
+
+	s.Require().NoError(s.handler.HandleTokenEndpointRequest(ctx, s.accessRequest))
+}
+
 func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionIsValidWhenJWTIDIsOptional() {
 	// arrange
 	ctx := context.Background()
@@ -765,7 +790,7 @@ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) createTestAssertion(cl jwt.Cl
 		s.FailNowf("failed to create test assertion", "failed to create signer: %s", err.Error())
 	}
 
-	raw, err := jwt.Signed(sig).Claims(cl).CompactSerialize()
+	raw, err := jwt.Signed(sig).Claims(cl).Serialize()
 	if err != nil {
 		s.FailNowf("failed to create test assertion", "failed to sign assertion: %s", err.Error())
 	}

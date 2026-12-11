@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jose/go-jose/v3"
+	"github.com/go-jose/go-jose/v4"
 
 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal/gen"
 
