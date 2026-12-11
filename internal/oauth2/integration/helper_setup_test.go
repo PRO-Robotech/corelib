@@ -16,7 +16,7 @@ import (
 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal"
 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal/gen"
 
-	"github.com/go-jose/go-jose/v3"
+	"github.com/go-jose/go-jose/v4"
 	"github.com/gorilla/mux"
 	goauth "golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"

@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/go-jose/go-jose/v3"
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 
 	"github.com/PRO-Robotech/corelib/internal/oauth2deps/errorsx"
 )
@@ -39,6 +39,21 @@ const (
 )
 
 type unsafeNoneMagicConstant string
+
+var asymmetricSignatureAlgorithms = [...]jose.SignatureAlgorithm{
+	jose.RS256, jose.RS384, jose.RS512,
+	jose.PS256, jose.PS384, jose.PS512,
+	jose.ES256, jose.ES384, jose.ES512,
+}
+
+var signedAlgorithms = append(asymmetricSignatureAlgorithms[:],
+	jose.HS256, jose.HS384, jose.HS512, jose.EdDSA,
+)
+
+// Only OIDC request objects may use the legacy unsigned mode. Keyfunc must
+// still return UnsafeAllowNoneSignatureType before an unsigned JWT is accepted.
+// For signed objects Keyfunc applies the client's signing policy.
+var requestObjectAlgorithms = append(signedAlgorithms, SigningMethodNone)
 
 // Valid informs if the token was verified against a given verification key
 // and claims are valid
@@ -97,10 +112,10 @@ func (t *Token) SignedString(k interface{}) (rawToken string, err error) {
 
 	// A explicit conversion from type alias MapClaims
 	// to map[string]interface{} is required because the
-	// go-jose CompactSerialize() only support explicit maps
+	// go-jose Serialize() only support explicit maps
 	// as claims or structs but not type aliases from maps.
 	claims := map[string]interface{}(t.Claims)
-	rawToken, err = jwt.Signed(signer).Claims(claims).CompactSerialize()
+	rawToken, err = jwt.Signed(signer).Claims(claims).Serialize()
 	if err != nil {
 		err = &ValidationError{Errors: ValidationErrorClaimsInvalid, Inner: err}
 		return
@@ -159,12 +174,26 @@ func Parse(tokenString string, keyFunc Keyfunc) (*Token, error) {
 	return ParseWithClaims(tokenString, MapClaims{}, keyFunc)
 }
 
+// ParseClientAssertion parses a private_key_jwt client assertion.
+func ParseClientAssertion(rawToken string, keyFunc Keyfunc) (*Token, error) {
+	return parseWithClaims(rawToken, MapClaims{}, keyFunc, asymmetricSignatureAlgorithms[:])
+}
+
+// ParseRequestObject parses an OpenID Connect request object.
+func ParseRequestObject(rawToken string, keyFunc Keyfunc) (*Token, error) {
+	return parseWithClaims(rawToken, MapClaims{}, keyFunc, requestObjectAlgorithms)
+}
+
 // Parse, validate, and return a token.
 // keyFunc will receive the parsed token and should return the key for validating.
 // If everything is kosher, err will be nil
 func ParseWithClaims(rawToken string, claims MapClaims, keyFunc Keyfunc) (*Token, error) {
+	return parseWithClaims(rawToken, claims, keyFunc, signedAlgorithms)
+}
+
+func parseWithClaims(rawToken string, claims MapClaims, keyFunc Keyfunc, algorithms []jose.SignatureAlgorithm) (*Token, error) {
 	// Parse the token.
-	parsedToken, err := jwt.ParseSigned(rawToken)
+	parsedToken, err := jwt.ParseSigned(rawToken, algorithms)
 	if err != nil {
 		return &Token{}, &ValidationError{Errors: ValidationErrorMalformed, text: err.Error()}
 	}
