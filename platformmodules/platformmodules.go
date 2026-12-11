@@ -66,6 +66,7 @@ var modules = []Module{
 	// `project`) и типы субъектов (`user`, `service_account`, `group`) голые:
 	// они не принадлежат ни одному модулю и потому под эту колонку не подпадают.
 	{Service: "iam", CatalogModule: "iam", ObjectDomain: "iam"},
+	{Service: "iori", CatalogModule: "iori", ObjectDomain: "iori"},
 	// nlb — единственный модуль, у которого различны ДВА написания из трёх.
 	{Service: "nlb", CatalogModule: "loadbalancer", ObjectDomain: "nlb"},
 	{Service: "registry", CatalogModule: "registry", ObjectDomain: "registry"},
