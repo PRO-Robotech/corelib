@@ -16,8 +16,8 @@ import (
 
 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal/gen"
 
-	"github.com/go-jose/go-jose/v3"
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -55,10 +55,23 @@ func TestUnsignedToken(t *testing.T) {
 			parts := strings.Split(rawToken, ".")
 			require.Len(t, parts, 3)
 			require.Empty(t, parts[2])
-			tk, err := jwt.ParseSigned(rawToken)
+			tk, err := jwt.ParseSigned(rawToken, []jose.SignatureAlgorithm{SigningMethodNone})
 			require.NoError(t, err)
 			require.Len(t, tk.Headers, 1)
 			require.Equal(t, tc.expectedType, tk.Headers[0].ExtraHeaders[jose.HeaderKey("typ")])
+
+			// Ordinary signed-token paths must reject unsigned input before
+			// the key callback can opt in to legacy request-object behavior.
+			noKeyLookup := func(*Token) (interface{}, error) {
+				t.Fatal("looked up a verification key for an unsigned JWT")
+				return nil, nil
+			}
+			parsed, err := Parse(rawToken, noKeyLookup)
+			require.Error(t, err)
+			require.False(t, parsed.Valid())
+			parsed, err = ParseClientAssertion(rawToken, noKeyLookup)
+			require.Error(t, err)
+			require.False(t, parsed.Valid())
 		})
 	}
 }
@@ -83,7 +96,7 @@ func TestJWTHeaders(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			rawToken := makeSampleTokenWithCustomHeaders(nil, jose.RS256, tc.jwtHeaders, gen.MustRSAKey())
-			tk, err := jwt.ParseSigned(rawToken)
+			tk, err := jwt.ParseSigned(rawToken, []jose.SignatureAlgorithm{jose.RS256})
 			require.NoError(t, err)
 			require.Len(t, tk.Headers, 1)
 			require.Equal(t, tk.Headers[0].Algorithm, "RS256")
@@ -128,9 +141,10 @@ func TestParser_Parse(t *testing.T) {
 		method     jose.SignatureAlgorithm // default RS256
 	}
 	type given struct {
-		name        string
-		tokenString string
-		generate    *generate
+		name          string
+		tokenString   string
+		generate      *generate
+		requestObject bool
 	}
 	var jwtTestData = []struct {
 		expected
@@ -347,7 +361,8 @@ func TestParser_Parse(t *testing.T) {
 		},
 		{
 			given: given{
-				name: "should pass, valid NONE signing method",
+				name:          "should pass, valid NONE signing method",
+				requestObject: true,
 				generate: &generate{
 					claims:     MapClaims{"foo": "bar"},
 					signingKey: UnsafeAllowNoneSignatureType,
@@ -363,7 +378,8 @@ func TestParser_Parse(t *testing.T) {
 		},
 		{
 			given: given{
-				name: "should fail, expected RS256 but got NONE",
+				name:          "should fail, expected RS256 but got NONE",
+				requestObject: true,
 				generate: &generate{
 					claims:     MapClaims{"foo": "bar"},
 					signingKey: UnsafeAllowNoneSignatureType,
@@ -379,7 +395,8 @@ func TestParser_Parse(t *testing.T) {
 		},
 		{
 			given: given{
-				name: "should fail, expected ECDSA but got NONE",
+				name:          "should fail, expected ECDSA but got NONE",
+				requestObject: true,
 				generate: &generate{
 					claims:     MapClaims{"foo": "bar"},
 					signingKey: UnsafeAllowNoneSignatureType,
@@ -413,8 +430,11 @@ func TestParser_Parse(t *testing.T) {
 			var token *Token
 			var err error
 
-			// Figure out correct claims type
-			token, err = ParseWithClaims(data.tokenString, MapClaims{}, data.keyFunc)
+			if data.requestObject {
+				token, err = ParseRequestObject(data.tokenString, data.keyFunc)
+			} else {
+				token, err = ParseWithClaims(data.tokenString, MapClaims{}, data.keyFunc)
+			}
 			// Verify result matches expectation
 			assert.EqualValues(t, data.claims, token.Claims)
 			if data.valid && err != nil {

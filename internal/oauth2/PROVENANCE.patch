@@ -39,7 +39,14 @@ diff -ruN a/access_response_writer.go b/access_response_writer.go
 diff -ruN a/authorize_request_handler.go b/authorize_request_handler.go
 --- a/authorize_request_handler.go
 +++ b/authorize_request_handler.go
-@@ -16,7 +16,7 @@
+@@ -10,13 +10,13 @@
+ 	"net/http"
+ 	"strings"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ 	"go.opentelemetry.io/otel/trace"
+ 
  	"github.com/PRO-Robotech/corelib/internal/oauth2/i18n"
  	"github.com/PRO-Robotech/corelib/internal/oauth2/token/jwt"
  	"github.com/PRO-Robotech/corelib/internal/oauth2deps/errorsx"
@@ -47,6 +54,27 @@ diff -ruN a/authorize_request_handler.go b/authorize_request_handler.go
 +	"github.com/PRO-Robotech/corelib/internal/otelx"
  
  	"github.com/pkg/errors"
+ 
+@@ -84,7 +84,7 @@
+ 		assertion = string(body)
+ 	}
+ 
+-	token, err := jwt.ParseWithClaims(assertion, jwt.MapClaims{}, func(t *jwt.Token) (interface{}, error) {
++	token, err := jwt.ParseRequestObject(assertion, func(t *jwt.Token) (interface{}, error) {
+ 		// request_object_signing_alg - OPTIONAL.
+ 		//  JWS [JWS] alg algorithm [JWA] that MUST be used for signing Request Objects sent to the OP. All Request Objects from this Client MUST be rejected,
+ 		// 	if not signed with this algorithm. Request Objects are described in Section 6.1 of OpenID Connect Core 1.0 [OpenID.Core]. This algorithm MUST
+diff -ruN a/authorize_request_handler_oidc_request_test.go b/authorize_request_handler_oidc_request_test.go
+--- a/authorize_request_handler_oidc_request_test.go
++++ b/authorize_request_handler_oidc_request_test.go
+@@ -16,7 +16,7 @@
+ 
+ 	"github.com/pkg/errors"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
  
 diff -ruN a/authorize_response_writer.go b/authorize_response_writer.go
 --- a/authorize_response_writer.go
@@ -60,10 +88,43 @@ diff -ruN a/authorize_response_writer.go b/authorize_response_writer.go
  	"go.opentelemetry.io/otel/trace"
  )
  
+diff -ruN a/client.go b/client.go
+--- a/client.go
++++ b/client.go
+@@ -4,7 +4,7 @@
+ package fosite
+ 
+ import (
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ )
+ 
+ // Client represents a client or an app.
+diff -ruN a/client_authentication.go b/client_authentication.go
+--- a/client_authentication.go
++++ b/client_authentication.go
+@@ -16,7 +16,7 @@
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2deps/errorsx"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ 	"github.com/pkg/errors"
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2/token/jwt"
+@@ -75,7 +75,7 @@
+ 		var clientID string
+ 		var client Client
+ 
+-		token, err := jwt.ParseWithClaims(assertion, jwt.MapClaims{}, func(t *jwt.Token) (interface{}, error) {
++		token, err := jwt.ParseClientAssertion(assertion, func(t *jwt.Token) (interface{}, error) {
+ 			var err error
+ 			clientID, _, err = clientCredentialsFromRequestBody(form, false)
+ 			if err != nil {
 diff -ruN a/client_authentication_jwks_strategy.go b/client_authentication_jwks_strategy.go
 --- a/client_authentication_jwks_strategy.go
 +++ b/client_authentication_jwks_strategy.go
-@@ -8,7 +8,7 @@
+@@ -8,12 +8,12 @@
  	"encoding/json"
  	"time"
  
@@ -72,10 +133,16 @@ diff -ruN a/client_authentication_jwks_strategy.go b/client_authentication_jwks_
  	"github.com/hashicorp/go-retryablehttp"
  
  	"github.com/PRO-Robotech/corelib/internal/oauth2deps/errorsx"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ )
+ 
+ const defaultJWKSFetcherStrategyCachePrefix = "github.com/PRO-Robotech/corelib/internal/oauth2.DefaultJWKSFetcherStrategy:"
 diff -ruN a/client_authentication_jwks_strategy_test.go b/client_authentication_jwks_strategy_test.go
 --- a/client_authentication_jwks_strategy_test.go
 +++ b/client_authentication_jwks_strategy_test.go
-@@ -11,7 +11,7 @@
+@@ -11,13 +11,13 @@
  	"testing"
  	"time"
  
@@ -84,6 +151,25 @@ diff -ruN a/client_authentication_jwks_strategy_test.go b/client_authentication_
  	"github.com/hashicorp/go-retryablehttp"
  	"github.com/pkg/errors"
  
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal/gen"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
+ )
+diff -ruN a/client_authentication_test.go b/client_authentication_test.go
+--- a/client_authentication_test.go
++++ b/client_authentication_test.go
+@@ -20,7 +20,7 @@
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal/gen"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ 	"github.com/pkg/errors"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
 diff -ruN a/handler/oauth2/flow_authorize_code_token.go b/handler/oauth2/flow_authorize_code_token.go
 --- a/handler/oauth2/flow_authorize_code_token.go
 +++ b/handler/oauth2/flow_authorize_code_token.go
@@ -194,10 +280,58 @@ diff -ruN a/handler/oauth2/flow_refresh.go b/handler/oauth2/flow_refresh.go
  			WithWrap(storageErr).
  			WithHint("Failed to refresh token. Please retry the request."))
  	}
+diff -ruN a/handler/rfc7523/handler.go b/handler/rfc7523/handler.go
+--- a/handler/rfc7523/handler.go
++++ b/handler/rfc7523/handler.go
+@@ -10,8 +10,8 @@
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2/handler/oauth2"
+ 
+-	"github.com/go-jose/go-jose/v3"
+-	"github.com/go-jose/go-jose/v3/jwt"
++	"github.com/go-jose/go-jose/v4"
++	"github.com/go-jose/go-jose/v4/jwt"
+ 
+ 	fosite "github.com/PRO-Robotech/corelib/internal/oauth2"
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2deps/errorsx"
+@@ -51,7 +51,13 @@
+ 		return errorsx.WithStack(fosite.ErrInvalidRequest.WithHintf("The assertion request parameter must be set when using grant_type of '%s'.", grantTypeJWTBearer))
+ 	}
+ 
+-	token, err := jwt.ParseSigned(assertion)
++	token, err := jwt.ParseSigned(assertion, []jose.SignatureAlgorithm{
++		jose.RS256, jose.RS384, jose.RS512,
++		jose.PS256, jose.PS384, jose.PS512,
++		jose.ES256, jose.ES384, jose.ES512,
++		jose.HS256, jose.HS384, jose.HS512,
++		jose.EdDSA,
++	})
+ 	if err != nil {
+ 		return errorsx.WithStack(fosite.ErrInvalidGrant.
+ 			WithHint("Unable to parse JSON Web Token passed in \"assertion\" request parameter.").
 diff -ruN a/handler/rfc7523/handler_test.go b/handler/rfc7523/handler_test.go
 --- a/handler/rfc7523/handler_test.go
 +++ b/handler/rfc7523/handler_test.go
-@@ -44,7 +44,11 @@
+@@ -5,6 +5,7 @@
+ 
+ import (
+ 	"context"
++	"crypto/ed25519"
+ 	"crypto/rand"
+ 	"crypto/rsa"
+ 	"errors"
+@@ -18,8 +19,8 @@
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2/handler/oauth2"
+ 
+-	"github.com/go-jose/go-jose/v3"
+-	"github.com/go-jose/go-jose/v3/jwt"
++	"github.com/go-jose/go-jose/v4"
++	"github.com/go-jose/go-jose/v4/jwt"
+ 	"github.com/golang/mock/gomock"
+ 	"github.com/stretchr/testify/suite"
+ 
+@@ -44,7 +45,11 @@
  
  // Setup before each test in the suite.
  func (s *AuthorizeJWTGrantRequestHandlerTestSuite) SetupSuite() {
@@ -210,6 +344,153 @@ diff -ruN a/handler/rfc7523/handler_test.go b/handler/rfc7523/handler_test.go
  	if err != nil {
  		s.FailNowf("failed to setup test suite", "failed to generate RSA private key: %s", err.Error())
  	}
+@@ -689,6 +694,30 @@
+ 	s.NoError(err, "no error expected, because assertion must be valid")
+ }
+ 
++func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionWithRegisteredEdDSAKey() {
++	ctx := context.Background()
++	s.accessRequest.GrantTypes = []string{grantTypeJWTBearer}
++	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
++	s.Require().NoError(err)
++	const keyID = "ed25519"
++	jwk := jose.JSONWebKey{Key: publicKey, KeyID: keyID, Algorithm: string(jose.EdDSA), Use: "sig"}
++	signer, err := jose.NewSigner(
++		jose.SigningKey{Algorithm: jose.EdDSA, Key: privateKey},
++		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", keyID),
++	)
++	s.Require().NoError(err)
++	claims := s.createStandardClaim()
++	assertion, err := jwt.Signed(signer).Claims(claims).Serialize()
++	s.Require().NoError(err)
++	s.accessRequest.Form.Set("assertion", assertion)
++	s.mockStore.EXPECT().GetPublicKey(ctx, claims.Issuer, claims.Subject, keyID).Return(&jwk, nil)
++	s.mockStore.EXPECT().GetPublicKeyScopes(ctx, claims.Issuer, claims.Subject, keyID).Return([]string{"valid_scope"}, nil)
++	s.mockStore.EXPECT().IsJWTUsed(ctx, claims.ID).Return(false, nil)
++	s.mockStore.EXPECT().MarkJWTUsedForTime(ctx, claims.ID, claims.Expiry.Time()).Return(nil)
++
++	s.Require().NoError(s.handler.HandleTokenEndpointRequest(ctx, s.accessRequest))
++}
++
+ func (s *AuthorizeJWTGrantRequestHandlerTestSuite) TestAssertionIsValidWhenJWTIDIsOptional() {
+ 	// arrange
+ 	ctx := context.Background()
+@@ -760,7 +789,7 @@
+ 		s.FailNowf("failed to create test assertion", "failed to create signer: %s", err.Error())
+ 	}
+ 
+-	raw, err := jwt.Signed(sig).Claims(cl).CompactSerialize()
++	raw, err := jwt.Signed(sig).Claims(cl).Serialize()
+ 	if err != nil {
+ 		s.FailNowf("failed to create test assertion", "failed to sign assertion: %s", err.Error())
+ 	}
+diff -ruN a/handler/rfc7523/storage.go b/handler/rfc7523/storage.go
+--- a/handler/rfc7523/storage.go
++++ b/handler/rfc7523/storage.go
+@@ -7,7 +7,7 @@
+ 	"context"
+ 	"time"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ )
+ 
+ // RFC7523KeyStorage holds information needed to validate jwt assertion in authorization grants.
+diff -ruN a/integration/authorize_jwt_bearer_required_iat_test.go b/integration/authorize_jwt_bearer_required_iat_test.go
+--- a/integration/authorize_jwt_bearer_required_iat_test.go
++++ b/integration/authorize_jwt_bearer_required_iat_test.go
+@@ -11,7 +11,7 @@
+ 
+ 	"github.com/stretchr/testify/require"
+ 
+-	"github.com/go-jose/go-jose/v3/jwt"
++	"github.com/go-jose/go-jose/v4/jwt"
+ 	"github.com/google/uuid"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/suite"
+diff -ruN a/integration/authorize_jwt_bearer_required_jti_test.go b/integration/authorize_jwt_bearer_required_jti_test.go
+--- a/integration/authorize_jwt_bearer_required_jti_test.go
++++ b/integration/authorize_jwt_bearer_required_jti_test.go
+@@ -9,7 +9,7 @@
+ 	"testing"
+ 	"time"
+ 
+-	"github.com/go-jose/go-jose/v3/jwt"
++	"github.com/go-jose/go-jose/v4/jwt"
+ 	"github.com/google/uuid"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/suite"
+diff -ruN a/integration/authorize_jwt_bearer_test.go b/integration/authorize_jwt_bearer_test.go
+--- a/integration/authorize_jwt_bearer_test.go
++++ b/integration/authorize_jwt_bearer_test.go
+@@ -11,7 +11,7 @@
+ 
+ 	"github.com/stretchr/testify/require"
+ 
+-	"github.com/go-jose/go-jose/v3/jwt"
++	"github.com/go-jose/go-jose/v4/jwt"
+ 	"github.com/google/uuid"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/suite"
+diff -ruN a/integration/clients/jwt_bearer.go b/integration/clients/jwt_bearer.go
+--- a/integration/clients/jwt_bearer.go
++++ b/integration/clients/jwt_bearer.go
+@@ -12,8 +12,8 @@
+ 	"net/url"
+ 	"strings"
+ 
+-	"github.com/go-jose/go-jose/v3"
+-	"github.com/go-jose/go-jose/v3/jwt"
++	"github.com/go-jose/go-jose/v4"
++	"github.com/go-jose/go-jose/v4/jwt"
+ )
+ 
+ // #nosec:gosec G101 - False Positive
+@@ -69,7 +69,7 @@
+ 		Claims(payloadData.Claims).
+ 		Claims(payloadData.PrivateClaims)
+ 
+-	assertion, err := builder.CompactSerialize()
++	assertion, err := builder.Serialize()
+ 	if err != nil {
+ 		return nil, err
+ 	}
+diff -ruN a/integration/helper_setup_test.go b/integration/helper_setup_test.go
+--- a/integration/helper_setup_test.go
++++ b/integration/helper_setup_test.go
+@@ -15,7 +15,7 @@
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal"
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal/gen"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ 	"github.com/gorilla/mux"
+ 	goauth "golang.org/x/oauth2"
+ 	"golang.org/x/oauth2/clientcredentials"
+diff -ruN a/integration/introspect_jwt_bearer_token_test.go b/integration/introspect_jwt_bearer_token_test.go
+--- a/integration/introspect_jwt_bearer_token_test.go
++++ b/integration/introspect_jwt_bearer_token_test.go
+@@ -12,7 +12,7 @@
+ 
+ 	"github.com/stretchr/testify/require"
+ 
+-	"github.com/go-jose/go-jose/v3/jwt"
++	"github.com/go-jose/go-jose/v4/jwt"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/suite"
+ 
+diff -ruN a/internal/oauth2_auth_jwt_storage.go b/internal/oauth2_auth_jwt_storage.go
+--- a/internal/oauth2_auth_jwt_storage.go
++++ b/internal/oauth2_auth_jwt_storage.go
+@@ -12,7 +12,7 @@
+ 	reflect "reflect"
+ 	time "time"
+ 
+-	jose "github.com/go-jose/go-jose/v3"
++	jose "github.com/go-jose/go-jose/v4"
+ 	gomock "github.com/golang/mock/gomock"
+ )
+ 
 diff -ruN a/introspect.go b/introspect.go
 --- a/introspect.go
 +++ b/introspect.go
@@ -303,6 +584,18 @@ diff -ruN a/scope_strategy_test.go b/scope_strategy_test.go
  	assert.True(t, strategy(scopes, "offline"))
  	assert.True(t, strategy(scopes, "openid"))
  }
+diff -ruN a/storage/memory.go b/storage/memory.go
+--- a/storage/memory.go
++++ b/storage/memory.go
+@@ -9,7 +9,7 @@
+ 	"sync"
+ 	"time"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ 	"github.com/google/uuid"
+ 
+ 	fosite "github.com/PRO-Robotech/corelib/internal/oauth2"
 diff -ruN a/storage/memory_test.go b/storage/memory_test.go
 --- a/storage/memory_test.go
 +++ b/storage/memory_test.go
@@ -500,3 +793,222 @@ diff -ruN a/storage/tx/transactional.go b/storage/tx/transactional.go
 +		return nil
 +	}
 +}
+diff -ruN a/token/jwt/jwt.go b/token/jwt/jwt.go
+--- a/token/jwt/jwt.go
++++ b/token/jwt/jwt.go
+@@ -14,7 +14,7 @@
+ 	"crypto/sha256"
+ 	"strings"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2deps/errorsx"
+ 
+diff -ruN a/token/jwt/jwt_test.go b/token/jwt/jwt_test.go
+--- a/token/jwt/jwt_test.go
++++ b/token/jwt/jwt_test.go
+@@ -10,7 +10,7 @@
+ 	"testing"
+ 	"time"
+ 
+-	"github.com/go-jose/go-jose/v3"
++	"github.com/go-jose/go-jose/v4"
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal/gen"
+ 
+diff -ruN a/token/jwt/map_claims.go b/token/jwt/map_claims.go
+--- a/token/jwt/map_claims.go
++++ b/token/jwt/map_claims.go
+@@ -10,7 +10,7 @@
+ 	"errors"
+ 	"time"
+ 
+-	jjson "github.com/go-jose/go-jose/v3/json"
++	jjson "github.com/go-jose/go-jose/v4/json"
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2deps/errorsx"
+ )
+diff -ruN a/token/jwt/token.go b/token/jwt/token.go
+--- a/token/jwt/token.go
++++ b/token/jwt/token.go
+@@ -9,8 +9,8 @@
+ 	"fmt"
+ 	"reflect"
+ 
+-	"github.com/go-jose/go-jose/v3"
+-	"github.com/go-jose/go-jose/v3/jwt"
++	"github.com/go-jose/go-jose/v4"
++	"github.com/go-jose/go-jose/v4/jwt"
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2deps/errorsx"
+ )
+@@ -39,6 +39,21 @@
+ 
+ type unsafeNoneMagicConstant string
+ 
++var asymmetricSignatureAlgorithms = [...]jose.SignatureAlgorithm{
++	jose.RS256, jose.RS384, jose.RS512,
++	jose.PS256, jose.PS384, jose.PS512,
++	jose.ES256, jose.ES384, jose.ES512,
++}
++
++var signedAlgorithms = append(asymmetricSignatureAlgorithms[:],
++	jose.HS256, jose.HS384, jose.HS512, jose.EdDSA,
++)
++
++// Only OIDC request objects may use the legacy unsigned mode. Keyfunc must
++// still return UnsafeAllowNoneSignatureType before an unsigned JWT is accepted.
++// For signed objects Keyfunc applies the client's signing policy.
++var requestObjectAlgorithms = append(signedAlgorithms, SigningMethodNone)
++
+ // Valid informs if the token was verified against a given verification key
+ // and claims are valid
+ func (t *Token) Valid() bool {
+@@ -96,10 +111,10 @@
+ 
+ 	// A explicit conversion from type alias MapClaims
+ 	// to map[string]interface{} is required because the
+-	// go-jose CompactSerialize() only support explicit maps
++	// go-jose Serialize() only support explicit maps
+ 	// as claims or structs but not type aliases from maps.
+ 	claims := map[string]interface{}(t.Claims)
+-	rawToken, err = jwt.Signed(signer).Claims(claims).CompactSerialize()
++	rawToken, err = jwt.Signed(signer).Claims(claims).Serialize()
+ 	if err != nil {
+ 		err = &ValidationError{Errors: ValidationErrorClaimsInvalid, Inner: err}
+ 		return
+@@ -158,12 +173,26 @@
+ 	return ParseWithClaims(tokenString, MapClaims{}, keyFunc)
+ }
+ 
++// ParseClientAssertion parses a private_key_jwt client assertion.
++func ParseClientAssertion(rawToken string, keyFunc Keyfunc) (*Token, error) {
++	return parseWithClaims(rawToken, MapClaims{}, keyFunc, asymmetricSignatureAlgorithms[:])
++}
++
++// ParseRequestObject parses an OpenID Connect request object.
++func ParseRequestObject(rawToken string, keyFunc Keyfunc) (*Token, error) {
++	return parseWithClaims(rawToken, MapClaims{}, keyFunc, requestObjectAlgorithms)
++}
++
+ // Parse, validate, and return a token.
+ // keyFunc will receive the parsed token and should return the key for validating.
+ // If everything is kosher, err will be nil
+ func ParseWithClaims(rawToken string, claims MapClaims, keyFunc Keyfunc) (*Token, error) {
++	return parseWithClaims(rawToken, claims, keyFunc, signedAlgorithms)
++}
++
++func parseWithClaims(rawToken string, claims MapClaims, keyFunc Keyfunc, algorithms []jose.SignatureAlgorithm) (*Token, error) {
+ 	// Parse the token.
+-	parsedToken, err := jwt.ParseSigned(rawToken)
++	parsedToken, err := jwt.ParseSigned(rawToken, algorithms)
+ 	if err != nil {
+ 		return &Token{}, &ValidationError{Errors: ValidationErrorMalformed, text: err.Error()}
+ 	}
+diff -ruN a/token/jwt/token_test.go b/token/jwt/token_test.go
+--- a/token/jwt/token_test.go
++++ b/token/jwt/token_test.go
+@@ -15,8 +15,8 @@
+ 
+ 	"github.com/PRO-Robotech/corelib/internal/oauth2/internal/gen"
+ 
+-	"github.com/go-jose/go-jose/v3"
+-	"github.com/go-jose/go-jose/v3/jwt"
++	"github.com/go-jose/go-jose/v4"
++	"github.com/go-jose/go-jose/v4/jwt"
+ 	"github.com/stretchr/testify/assert"
+ 	"github.com/stretchr/testify/require"
+ )
+@@ -54,10 +54,23 @@
+ 			parts := strings.Split(rawToken, ".")
+ 			require.Len(t, parts, 3)
+ 			require.Empty(t, parts[2])
+-			tk, err := jwt.ParseSigned(rawToken)
++			tk, err := jwt.ParseSigned(rawToken, []jose.SignatureAlgorithm{SigningMethodNone})
+ 			require.NoError(t, err)
+ 			require.Len(t, tk.Headers, 1)
+ 			require.Equal(t, tc.expectedType, tk.Headers[0].ExtraHeaders[jose.HeaderKey("typ")])
++
++			// Ordinary signed-token paths must reject unsigned input before
++			// the key callback can opt in to legacy request-object behavior.
++			noKeyLookup := func(*Token) (interface{}, error) {
++				t.Fatal("looked up a verification key for an unsigned JWT")
++				return nil, nil
++			}
++			parsed, err := Parse(rawToken, noKeyLookup)
++			require.Error(t, err)
++			require.False(t, parsed.Valid())
++			parsed, err = ParseClientAssertion(rawToken, noKeyLookup)
++			require.Error(t, err)
++			require.False(t, parsed.Valid())
+ 		})
+ 	}
+ }
+@@ -82,7 +95,7 @@
+ 	for _, tc := range testCases {
+ 		t.Run(tc.name, func(t *testing.T) {
+ 			rawToken := makeSampleTokenWithCustomHeaders(nil, jose.RS256, tc.jwtHeaders, gen.MustRSAKey())
+-			tk, err := jwt.ParseSigned(rawToken)
++			tk, err := jwt.ParseSigned(rawToken, []jose.SignatureAlgorithm{jose.RS256})
+ 			require.NoError(t, err)
+ 			require.Len(t, tk.Headers, 1)
+ 			require.Equal(t, tk.Headers[0].Algorithm, "RS256")
+@@ -127,9 +140,10 @@
+ 		method     jose.SignatureAlgorithm // default RS256
+ 	}
+ 	type given struct {
+-		name        string
+-		tokenString string
+-		generate    *generate
++		name          string
++		tokenString   string
++		generate      *generate
++		requestObject bool
+ 	}
+ 	var jwtTestData = []struct {
+ 		expected
+@@ -346,7 +360,8 @@
+ 		},
+ 		{
+ 			given: given{
+-				name: "should pass, valid NONE signing method",
++				name:          "should pass, valid NONE signing method",
++				requestObject: true,
+ 				generate: &generate{
+ 					claims:     MapClaims{"foo": "bar"},
+ 					signingKey: UnsafeAllowNoneSignatureType,
+@@ -362,7 +377,8 @@
+ 		},
+ 		{
+ 			given: given{
+-				name: "should fail, expected RS256 but got NONE",
++				name:          "should fail, expected RS256 but got NONE",
++				requestObject: true,
+ 				generate: &generate{
+ 					claims:     MapClaims{"foo": "bar"},
+ 					signingKey: UnsafeAllowNoneSignatureType,
+@@ -378,7 +394,8 @@
+ 		},
+ 		{
+ 			given: given{
+-				name: "should fail, expected ECDSA but got NONE",
++				name:          "should fail, expected ECDSA but got NONE",
++				requestObject: true,
+ 				generate: &generate{
+ 					claims:     MapClaims{"foo": "bar"},
+ 					signingKey: UnsafeAllowNoneSignatureType,
+@@ -412,8 +429,11 @@
+ 			var token *Token
+ 			var err error
+ 
+-			// Figure out correct claims type
+-			token, err = ParseWithClaims(data.tokenString, MapClaims{}, data.keyFunc)
++			if data.requestObject {
++				token, err = ParseRequestObject(data.tokenString, data.keyFunc)
++			} else {
++				token, err = ParseWithClaims(data.tokenString, MapClaims{}, data.keyFunc)
++			}
+ 			// Verify result matches expectation
+ 			assert.EqualValues(t, data.claims, token.Claims)
+ 			if data.valid && err != nil {
