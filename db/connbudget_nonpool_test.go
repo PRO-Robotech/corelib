@@ -28,6 +28,7 @@ package db_test
 // снова считала бы нижнюю границу, называя её полной.
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -58,6 +59,33 @@ func TestConnBudget_NonPoolConnectionsCountTowardThePromise(t *testing.T) {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("в отказе нет числа %q: оператор чинит настройку, а не гадает: %v", want, err)
 		}
+	}
+}
+
+func TestConnBudget_IntegerBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		nonPool  int
+		replicas int
+		reserve  int
+		wantErr  bool
+	}{
+		{name: "per-replica sum fits", nonPool: math.MaxInt - 1, replicas: 1},
+		{name: "per-replica sum overflows", nonPool: math.MaxInt, replicas: 1, wantErr: true},
+		{name: "total fits", nonPool: math.MaxInt/2 - 1, replicas: 2, reserve: 1},
+		{name: "total overflows", nonPool: math.MaxInt / 2, replicas: 2, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			budget := db.ConnBudget{
+				PoolMaxConns:           1,
+				Replicas:               tc.replicas,
+				NonPoolConnsPerReplica: intPtr(tc.nonPool),
+			}
+			ceiling := db.ConnCeiling{MaxConnections: math.MaxInt, SuperuserReserved: tc.reserve}
+			if err := budget.Validate(ceiling); (err != nil) != tc.wantErr {
+				t.Errorf("Validate() вернул %v, ожидается ошибка: %t", err, tc.wantErr)
+			}
+		})
 	}
 }
 

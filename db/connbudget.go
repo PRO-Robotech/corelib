@@ -48,6 +48,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -96,15 +97,6 @@ type ConnBudget struct {
 // нижней границе»: два разных утверждения, и второе слабее.
 func (b ConnBudget) CountsEverything() bool { return b.NonPoolConnsPerReplica != nil }
 
-// perReplica — сколько соединений посадка обещает базе НА ОДНУ реплику.
-func (b ConnBudget) perReplica() int {
-	n := int(b.PoolMaxConns)
-	if b.NonPoolConnsPerReplica != nil {
-		n += *b.NonPoolConnsPerReplica
-	}
-	return n
-}
-
 // ConnCeiling — что база готова принять.
 type ConnCeiling struct {
 	MaxConnections    int
@@ -143,12 +135,25 @@ func (b ConnBudget) Validate(c ConnCeiling) error {
 		return fmt.Errorf("предел соединений базы не прочитан (%d): «не прочитан» не может "+
 			"означать «не ограничен»", c.MaxConnections)
 	}
-	if b.NonPoolConnsPerReplica != nil && *b.NonPoolConnsPerReplica < 0 {
-		return fmt.Errorf("объявлено отрицательное число непуловых соединений (%d): оно "+
-			"уменьшало бы обещанное, то есть делало бы проверку тем мягче, чем грубее "+
-			"ошибка настройки", *b.NonPoolConnsPerReplica)
+	perReplica := int(b.PoolMaxConns)
+	var nonPool int
+	if b.NonPoolConnsPerReplica != nil {
+		nonPool = *b.NonPoolConnsPerReplica
+		if nonPool < 0 {
+			return fmt.Errorf("объявлено отрицательное число непуловых соединений (%d): оно "+
+				"уменьшало бы обещанное, то есть делало бы проверку тем мягче, чем грубее "+
+				"ошибка настройки", nonPool)
+		}
+		if nonPool > math.MaxInt-perReplica {
+			return fmt.Errorf("пул %d + непуловые %d на реплику превышают предел типа int (%d)",
+				b.PoolMaxConns, nonPool, math.MaxInt)
+		}
+		perReplica += nonPool
 	}
-	perReplica := b.perReplica()
+	if b.Replicas > math.MaxInt/perReplica {
+		return fmt.Errorf("%d соединений на реплику × %d реплик превышают предел типа int (%d)",
+			perReplica, b.Replicas, math.MaxInt)
+	}
 	promised := perReplica * b.Replicas
 	available := c.Available()
 	if promised > available {
@@ -160,7 +165,7 @@ func (b ConnBudget) Validate(c ConnCeiling) error {
 			"него, поэтому это нижняя граница обещанного"
 		if b.NonPoolConnsPerReplica != nil {
 			breakdown = fmt.Sprintf("пул %d + непуловые %d = %d на реплику",
-				b.PoolMaxConns, *b.NonPoolConnsPerReplica, perReplica)
+				b.PoolMaxConns, nonPool, perReplica)
 			completeness = "Учтены пул и объявленные непуловые соединения"
 		}
 		return fmt.Errorf("посадка обещает базе больше соединений, чем та принимает: "+
