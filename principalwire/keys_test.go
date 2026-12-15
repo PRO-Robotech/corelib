@@ -135,3 +135,41 @@ func TestIdentityShapeSeesAForeignNamespaceAndSparesNeighbours(t *testing.T) {
 	require.Equal(t, "x-kacho-principal-id", principalwire.Bare("Grpc-Metadata-X-Kacho-Principal-Id"),
 		"мостовая приставка снимается сама: обе поверхностные формы обязаны сводиться к одному имени")
 }
+
+// TestSessionRecordKeyCrossesTheBridge — номер записи сессии человека, которым
+// край называет службе текущую сессию (corelib#97, kaname#677), объявлен В
+// КАТАЛОГЕ и едет за мост.
+//
+// Ключ ищется по записи каталога, а не по константе: проба обязана краснеть
+// «записи нет», а не «не собирается».
+//
+// Свойства — каждое на один факт:
+//   - имя — в подсемействе проверенного удостоверения: вычистка края снимает
+//     клиентское значение до выбора полосы именно по этой приставке;
+//   - не EdgeOnly: у ключа есть потребитель за краем (служба доступа), и
+//     мост, не пропустивший его, потерял бы номер молча;
+//   - Fundament: номер читает общий слой слушателя — под тем же решением о
+//     доверенном отправителе, что и личность, — и отдаёт службе готовым
+//     (приёмка Ф11 `assurance-level-is-declared-by-our-session.md`, §9 п.7:
+//     ссылка на запись сессии доверена ТОЛЬКО ключом, который фундамент читает
+//     своим объявлением). Читатель за краем, решающий о доверии сам, был бы
+//     вторым решением об одном предмете.
+func TestSessionRecordKeyCrossesTheBridge(t *testing.T) {
+	var found *principalwire.Key
+	for _, k := range principalwire.Keys() {
+		if k.Name == "token-session-id" {
+			found = &k
+		}
+	}
+	require.NotNil(t, found, "каталог не несёт записи token-session-id — край и служба "+
+		"писали бы имя номера записи сессии каждый своей рукой")
+	require.Equal(t, "x-kacho-token-session-id", found.Meta,
+		"имя ключа обязано совпасть побайтово с тем, что читает служба доступа")
+	require.True(t, strings.HasPrefix(found.Meta, principalwire.MetaTokenPrefix),
+		"ключ вне подсемейства проверенного удостоверения — вычистка края его не снимет")
+	require.NotEmpty(t, found.Header, "у ключа нет заголовка — краю нечем его поставить")
+	require.False(t, found.EdgeOnly, "ключ помечен оставаться на краю — до службы он не доедет")
+	require.True(t, found.Fundament, "общий слой слушателя ключ не читает — номер записи доверен "+
+		"решением службы, а не фундамента")
+	require.False(t, principalwire.IsEdgeOnly(found.Meta))
+}

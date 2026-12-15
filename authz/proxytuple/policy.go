@@ -99,20 +99,28 @@ func HierarchicalRelations() []Relation {
 	return []Relation{RelationProject, RelationParent, RelationOwner}
 }
 
-// PublicReadRelation / PublicReadSubject — the only NON-hierarchical pair the proxy
-// accepts: «anybody reads this module's resource».
+// PublicReadRelation / PublicReadSubject / PublicReadClassSubject — единственная
+// НЕиерархическая пара, которую принимает прокси: «объект модуля читает всякий».
 //
-// Publicness is expressed by the tuple itself: kacho-registry writes
-// `user:* #v_get @registry_repository:<reg>/<repo>` and that tuple IS the
-// visibility an anonymous pull resolves — there is no separate flag. Without the
-// pair the intent would be emitted and refused whole, and a public repository would
-// not exist under any configuration.
+// Публичность выражена самим кортежем: служба реестра пишет
+// `<слово> #v_get @registry_repository:<reg>/<repo>`, и этот кортеж И ЕСТЬ
+// видимость, которую разрешает анонимное чтение, — отдельного флага нет. Без пары
+// намерение было бы отправлено и отвергнуто целиком, и публичного репозитория не
+// существовало бы ни при какой конфигурации.
 //
-// The narrowing is by SUBJECT, not by relation: the wildcard `user:*` names NO
-// individual recipient, so a module still cannot hand read access to a particular
-// user or service account — that stays with AccessBinding, where it is enumerable,
-// scoped and revocable. Every other constraint (object domain, forbidden types)
-// applies unchanged.
+// Входных слов ДВА, перечень закрыт (PublicReadSubjects): подстановка `user:*` —
+// переходное написание, класс `system_class:anonymous` — то, чем публикацию
+// хранит и о чём спрашивает принимающая сторона (corelib#116). Оба слова значат
+// одно — «всякий, в том числе без входа», — поэтому принятое одним снимается
+// другим: хранимая форма публикации у принимающей стороны одна.
+//
+// Сужение — по СУБЪЕКТУ, а не по отношению: ни одно из слов не называет
+// отдельного получателя, поэтому модуль по-прежнему не может выдать чтение
+// конкретному пользователю или сервисному аккаунту — это остаётся за выдачей прав,
+// где грант перечислим, ограничен областью и отзываем. Класс «вошедший»
+// (`system_class:authenticated`) словом публикации не является: «читает всякий
+// вошедший» — не возможность ресурса. Прочие ограничения (домен объекта,
+// запрещённые типы, закрытый список публикуемых типов) действуют без изменений.
 const (
 	PublicReadRelation Relation = "v_get"
 	// Тип назван явно: в группе констант вторая строка без типа унаследовала бы
@@ -120,7 +128,20 @@ const (
 	// строкой там, где рядом стоит `Relation`. Читается как «оба одного типа»,
 	// проверяется компилятором как разные.
 	PublicReadSubject string = "user:*"
+	// PublicReadClassSubject — второе входное слово публикации: класс «аноним»
+	// (corelib#116). Написание совпадает с хранимым субъектом публикации у
+	// принимающей стороны.
+	PublicReadClassSubject string = "system_class:anonymous"
 )
+
+// publicReadSubjects — закрытый перечень входных слов публикации, в порядке
+// объявления: переходное слово первым. Предикат приёма читает ЕГО, перепись
+// (PublicReadSubjects) — копию его же: второго написания перечня нет.
+var publicReadSubjects = [...]string{PublicReadSubject, PublicReadClassSubject}
+
+// PublicReadSubjects — закрытый перечень входных слов публикации, копией: правка
+// потребителя правила не меняет.
+func PublicReadSubjects() []string { return append([]string(nil), publicReadSubjects[:]...) }
 
 // publicReadObjectTypes — the CLOSED list of object types for which publicness is a
 // product capability of the resource. Subject narrowing alone already prevents
@@ -187,6 +208,9 @@ var forbiddenObjectTypes = map[string]struct{}{
 	"user":            {},
 	"service_account": {},
 	"group":           {},
+	// system_class — классы субъектов модели (аноним, вошедший; kaname#829): субъект
+	// по виду, ресурсом модуля не бывает ни при какой конфигурации.
+	"system_class": {},
 	// ресурсные типы домена iam
 	"iam_user":            {},
 	"iam_service_account": {},
@@ -205,18 +229,50 @@ var forbiddenObjectTypes = map[string]struct{}{
 	"iam_fgaproxy": {},
 }
 
-// IsPublicReadGrant reports whether the pair is «anybody reads this resource»
-// (`user:* #v_get`).
+// forbiddenHierarchySubjectTypes — типы, которые не бывают СУБЪЕКТОМ отношения
+// иерархии. Субъект иерархии — предок ресурса (проект, родитель) либо его
+// создатель; класс субъектов модели (system_class: аноним, вошедший; kaname#838)
+// ни тем, ни другим не является — он означает «всякий такой субъект», и в роли
+// предка или владельца раздал бы доступ к ресурсу целому классу через иерархию,
+// мимо выдачи прав, где грант перечислим, ограничен областью и отзываем.
 //
-// It differs from a hierarchical intent in kind: it does not describe the state of
-// the resource (no parent scope, no labels) — it only opens reading. The applying
-// side must therefore treat it as a PURE tuple and leave the resource projection
-// alone: a register would otherwise blank the parent scope and an unregister would
-// delete the projection row of a live resource. Exported so the policy and the
-// apply path share ONE predicate.
+// Пару публичного чтения набор не трогает: она не отношение иерархии, её
+// субъекты — закрытый перечень (publicReadSubjects), и из классов в нём только
+// `anonymous`; `authenticated` там не проходит и без этого набора.
+var forbiddenHierarchySubjectTypes = map[string]struct{}{
+	"system_class": {},
+}
+
+// subjectType — тип субъекта кортежа: приставка до первого двоеточия, у формы
+// множества (`тип:id#отношение`) — та же. Субъект без двоеточия типа не имеет.
+func subjectType(subject string) string {
+	colon := strings.IndexByte(subject, ':')
+	if colon <= 0 {
+		return ""
+	}
+	return subject[:colon]
+}
+
+// IsPublicReadGrant — пара есть «объект читает всякий»: `v_get` с одним из
+// входных слов публикации (`user:*` либо `system_class:anonymous`).
+//
+// От намерения иерархии она отличается родом: состояния ресурса не описывает (ни
+// родительской области, ни меток) — только открывает чтение. Применяющая сторона
+// поэтому обязана считать её ЧИСТЫМ кортежем и не трогать проекцию ресурса:
+// иначе регистрация обнулила бы родительскую область, а снятие удалило бы строку
+// проекции живого ресурса. Экспортирован, чтобы правило и путь применения делили
+// ОДИН предикат — и для обоих слов сразу.
 func IsPublicReadGrant(subject, relation string) bool {
-	return Relation(strings.TrimSpace(relation)) == PublicReadRelation &&
-		strings.TrimSpace(subject) == PublicReadSubject
+	if Relation(strings.TrimSpace(relation)) != PublicReadRelation {
+		return false
+	}
+	subject = strings.TrimSpace(subject)
+	for _, word := range publicReadSubjects {
+		if subject == word {
+			return true
+		}
+	}
+	return false
 }
 
 // IsProxyWritable — could THIS relation have been written by a module through the
@@ -351,7 +407,8 @@ func objectDomainForCaller(callerDomain string) (string, bool) {
 // PublicReadRelation) ONLY onto an object of its own domain. callerDomain is the
 // service short name from the verified mTLS SAN (vpc/compute/nlb/registry); empty
 // (domain unknown) disables the domain binding, while the relation set, the subject
-// narrowing of a publication and the forbidden object types apply always. Any
+// narrowing of a publication and of a hierarchy link, and the forbidden object types
+// apply always. Any
 // violation → PermissionDenied, fail-closed, without leaking which clause refused.
 func ValidateTuple(callerDomain, subject, relation, object string, opts ...Option) error {
 	var p policy
@@ -367,6 +424,11 @@ func ValidateTuple(callerDomain, subject, relation, object string, opts ...Optio
 	hierarchical := Hierarchical(rel)
 	if !hierarchical && !IsPublicReadGrant(subject, string(rel)) {
 		return ErrRefused
+	}
+	if hierarchical {
+		if _, bad := forbiddenHierarchySubjectTypes[subjectType(subject)]; bad {
+			return ErrRefused
+		}
 	}
 	colon := strings.IndexByte(object, ':')
 	if colon <= 0 || colon == len(object)-1 {
